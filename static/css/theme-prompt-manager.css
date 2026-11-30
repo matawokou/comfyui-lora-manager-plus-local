@@ -1,0 +1,415 @@
+/* ============================================================
+ * Prompt Manager → LoRA Manager 视觉覆盖层
+ * 风格：暖纸白 / 墨青 / 琥珀强调 / 档案库卡片
+ * 说明：作为 style.css 最后一个 @import 加载，只覆盖视觉变量和外观，
+ *       不改 DOM 结构、不改 JS 逻辑、不动用户已有主题数据。
+ * ============================================================ */
+
+:root {
+  --pm-ink: #262a31;
+  --pm-muted: #8a8578;
+  --pm-line: #e7e4dc;
+  --pm-hover: #f1efe8;
+  --pm-hover-line: #d8d4c8;
+  --pm-accent: #e8a03c;
+  --pm-accent-ink: #3d2e10;
+  --pm-panel: #fffdfd;
+  --pm-bg: #faf9f6;
+  --pm-card: #ffffff;
+  --pm-pine: #20242e;
+  --pm-pine-2: #1b1f27;
+  --pm-pine-text: #e9e6df;
+  --pm-pine-muted: #9aa0ad;
+  --pm-ok: #3e8f5f;
+  --pm-err: #c8452c;
+  --pm-shadow-1: 0 1px 3px rgba(38, 42, 49, .08);
+  --pm-shadow-2: 0 8px 28px rgba(38, 42, 49, .14);
+  --pm-shadow-3: 0 24px 64px rgba(38, 42, 49, .22);
+  --pm-ease: cubic-bezier(.16, 1, .3, 1);
+
+  /* 把 LoRA Manager 原有设计令牌改造成 Prompt Manager 的调色板 */
+  --color-accent-l: 74%;
+  --color-accent-c: .14;
+  --color-accent-h: 65;
+  --color-warning-l: 75%;
+  --color-warning-c: .13;
+  --color-warning-h: 76;
+  --color-success-l: 68%;
+  --color-success-c: .12;
+  --color-success-h: 145;
+  --color-error-l: 62%;
+  --color-error-c: .17;
+  --color-error-h: 30;
+
+  --color-accent: var(--pm-accent);
+  --color-accent-hover: #c47b1e;
+  --color-accent-subtle: rgba(232, 160, 60, .14);
+  --color-accent-border: rgba(196, 123, 30, .38);
+  --color-accent-transparent: rgba(232, 160, 60, .62);
+
+  --color-warning: #c47b1e;
+  --color-success: var(--pm-ok);
+  --color-error: var(--pm-err);
+
+  --bg-base: var(--pm-bg);
+  --bg-elevated: var(--pm-panel);
+  --bg-hover: var(--pm-hover);
+  --bg-disabled: var(--pm-hover);
+  --bg-overlay: rgba(32, 36, 46, .45);
+
+  --text-primary: var(--pm-ink);
+  --text-secondary: var(--pm-muted);
+  --text-inverse: #ffffff;
+  --text-muted-on-dark: rgba(255, 255, 255, .78);
+
+  --surface-base: var(--pm-card);
+  --surface-elevated: var(--pm-panel);
+  --surface-hover: var(--pm-hover);
+  --surface-subtle: rgba(38, 42, 49, .04);
+
+  --border-base: var(--pm-line);
+  --border-subtle: var(--pm-hover-line);
+
+  --favorite-color: #e5a819;
+  --favorite-glow: rgba(232, 160, 60, .42);
+
+  --modal-backdrop-bg: rgba(32, 36, 46, .45);
+  --modal-backdrop-blur: 3px;
+
+  --shadow-card: var(--pm-shadow-1);
+  --shadow-header: 0 1px 3px rgba(38, 42, 49, .08);
+  --shadow-dropdown: var(--pm-shadow-2);
+  --shadow-modal: var(--pm-shadow-2);
+  --shadow-toast: var(--pm-shadow-2);
+}
+
+/* 深色主题：墨夜档案库 */
+html[data-theme="dark"],
+html[data-theme="dark"][data-theme-preset] {
+  --pm-ink: #e8e4da;
+  --pm-muted: #938d7f;
+  --pm-line: #2e323c;
+  --pm-hover: #262a33;
+  --pm-hover-line: #3a3f4a;
+  --pm-accent: #e8a03c;
+  --pm-accent-ink: #f2c069;
+  --pm-panel: #1e2128;
+  --pm-bg: #191b20;
+  --pm-card: #20232b;
+  --pm-pine: #13151a;
+  --pm-pine-2: #101217;
+  --pm-pine-text: #d9d5cb;
+  --pm-pine-muted: #7e8492;
+  --pm-ok: #5dbd82;
+  --pm-err: #e0704f;
+  --pm-shadow-1: 0 1px 3px rgba(0, 0, 0, .45);
+  --pm-shadow-2: 0 8px 28px rgba(0, 0, 0, .55);
+  --pm-shadow-3: 0 24px 64px rgba(0, 0, 0, .65);
+
+  --color-accent-l: 76%;
+  --color-accent-c: .15;
+  --color-accent-h: 65;
+  --color-accent: var(--pm-accent);
+  --color-accent-hover: #f2c069;
+  --color-accent-subtle: rgba(232, 160, 60, .16);
+  --color-accent-border: rgba(232, 160, 60, .35);
+  --color-accent-transparent: rgba(232, 160, 60, .66);
+
+  --color-warning: #e8a03c;
+  --color-success: var(--pm-ok);
+  --color-error: var(--pm-err);
+
+  --bg-base: var(--pm-bg);
+  --bg-elevated: var(--pm-card);
+  --bg-hover: var(--pm-hover);
+  --bg-disabled: var(--pm-hover);
+  --bg-overlay: rgba(0, 0, 0, .6);
+
+  --text-primary: var(--pm-ink);
+  --text-secondary: var(--pm-muted);
+  --text-inverse: #191b20;
+  --text-muted-on-dark: rgba(255, 255, 255, .76);
+
+  --surface-base: var(--pm-card);
+  --surface-elevated: var(--pm-panel);
+  --surface-hover: var(--pm-hover);
+  --surface-subtle: rgba(255, 255, 255, .04);
+
+  --border-base: var(--pm-line);
+  --border-subtle: var(--pm-hover-line);
+
+  --favorite-color: #ffe08a;
+  --favorite-glow: rgba(255, 224, 138, .35);
+
+  --modal-backdrop-bg: rgba(0, 0, 0, .58);
+  --modal-backdrop-blur: 4px;
+
+  --shadow-card: var(--pm-shadow-1);
+  --shadow-header: 0 1px 3px rgba(0, 0, 0, .45);
+  --shadow-dropdown: var(--pm-shadow-2);
+  --shadow-modal: var(--pm-shadow-2);
+  --shadow-toast: var(--pm-shadow-2);
+}
+
+/* 主题预设与 PM 风格统一：避免旧预设把琥珀色重新染成蓝/紫 */
+html[data-theme="light"][data-theme-preset] {
+  --color-accent-l: 74%;
+  --color-accent-c: .14;
+  --color-accent-h: 65;
+  --bg-base: var(--pm-bg);
+  --bg-elevated: var(--pm-panel);
+  --bg-hover: var(--pm-hover);
+  --surface-base: var(--pm-card);
+  --surface-elevated: var(--pm-panel);
+  --surface-hover: var(--pm-hover);
+  --border-base: var(--pm-line);
+  --border-subtle: var(--pm-hover-line);
+  --text-primary: var(--pm-ink);
+  --text-secondary: var(--pm-muted);
+}
+
+/* ---------- 全局字体与焦点 ---------- */
+body {
+  font-family: "Segoe UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--text-primary);
+  background: var(--bg-base);
+}
+
+:focus-visible {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: 2px;
+}
+
+/* ---------- 顶栏：档案库抬头 ---------- */
+.app-header {
+  background: var(--bg-base);
+  border-bottom: 1px solid var(--border-base);
+  box-shadow: var(--pm-shadow-1);
+}
+
+.header-container {
+  /* 顶栏不再被 1400px 居中容器推到中间：整行铺满，贴齐左侧深色栏上方 */
+  max-width: none;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.header-left {
+  gap: 12px;
+  margin-right: auto;
+}
+
+.logo-link {
+  gap: 10px;
+}
+
+.app-title {
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.nav-item {
+  border-radius: 9px;
+  transition: background .15s, color .15s, transform .15s var(--pm-ease);
+}
+
+.nav-item:hover,
+.nav-item:focus-visible {
+  background: var(--pm-hover);
+  color: var(--pm-accent-ink);
+}
+
+html[data-theme="dark"] .nav-item:hover,
+html[data-theme="dark"] .nav-item:focus-visible {
+  color: var(--pm-accent-ink);
+}
+
+.nav-item.active {
+  background: var(--pm-ink);
+  color: var(--pm-bg);
+}
+
+html[data-theme="dark"] .nav-item.active {
+  background: #e8e4da;
+  color: #191b20;
+}
+
+.header-search .search-container {
+  background: var(--surface-base);
+  border-color: var(--border-base);
+  border-radius: 9px;
+  box-shadow: var(--pm-shadow-1);
+}
+
+.header-search .search-container:focus-within {
+  border-color: var(--pm-accent);
+  box-shadow: var(--pm-shadow-1), 0 0 0 3px rgba(232, 160, 60, .15);
+}
+
+/* ---------- 按钮：统一成 PM 的圆角纸面按钮 ---------- */
+.control-group button,
+.dropdown-main,
+.dropdown-toggle {
+  border-radius: 9px !important;
+  border-color: var(--border-base) !important;
+  background: var(--surface-base) !important;
+  color: var(--text-primary) !important;
+  box-shadow: var(--pm-shadow-1);
+}
+
+.control-group button:hover,
+.control-group button:focus-visible,
+.dropdown-main:hover,
+.dropdown-toggle:hover {
+  background: var(--pm-hover) !important;
+  border-color: var(--pm-hover-line) !important;
+}
+
+.control-group button.active,
+.control-group button.favorite-filter.active,
+.control-group button.update-filter.active,
+.update-filter-group .dropdown-main.update-filter.active + .dropdown-toggle {
+  background: var(--pm-ink) !important;
+  color: var(--pm-bg) !important;
+  border-color: var(--pm-ink) !important;
+}
+
+html[data-theme="dark"] .control-group button.active,
+html[data-theme="dark"] .control-group button.favorite-filter.active,
+html[data-theme="dark"] .control-group button.update-filter.active,
+html[data-theme="dark"] .update-filter-group .dropdown-main.update-filter.active + .dropdown-toggle {
+  background: #e8e4da !important;
+  color: #191b20 !important;
+  border-color: #e8e4da !important;
+}
+
+/* ---------- 侧栏：墨青档案柜 ---------- */
+.folder-sidebar {
+  background: linear-gradient(180deg, var(--pm-pine), var(--pm-pine-2));
+  color: var(--pm-pine-text);
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 12px;
+  box-shadow: var(--pm-shadow-2);
+  backdrop-filter: none;
+}
+
+.sidebar-header {
+  background: transparent;
+  color: var(--pm-pine-text);
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+
+.sidebar-header:hover {
+  background: rgba(255, 255, 255, .06);
+}
+
+.sidebar-header.root-selected {
+  background: rgba(232, 160, 60, .14);
+  color: #f5c881;
+}
+
+.sidebar-header h3,
+.sidebar-header h3 * {
+  color: inherit;
+}
+
+.sidebar-action-btn {
+  color: var(--pm-pine-muted);
+}
+
+.sidebar-action-btn:hover {
+  background: rgba(255, 255, 255, .08);
+  color: var(--pm-pine-text);
+}
+
+.sidebar-action-btn.active {
+  background: rgba(232, 160, 60, .2);
+  color: #f5c881;
+}
+
+.sidebar-tree-container::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .14);
+}
+
+.sidebar-tree-node-content {
+  color: var(--pm-pine-text);
+  border-left-color: transparent;
+}
+
+.sidebar-tree-node-content:hover {
+  background: rgba(255, 255, 255, .06);
+  color: var(--pm-pine-text);
+}
+
+.sidebar-tree-node-content.selected {
+  background: rgba(232, 160, 60, .14);
+  color: #f5c881;
+  border-left-color: var(--pm-accent);
+}
+
+.sidebar-tree-node-content span,
+.sidebar-tree-node-content i {
+  color: inherit;
+}
+
+.sidebar-hidden-indicator {
+  background: var(--pm-pine);
+  color: var(--pm-pine-text);
+}
+
+/* ---------- 卡片：白色档案卡 + 轻悬浮 ---------- */
+.model-card {
+  background: var(--surface-base);
+  border: 1px solid var(--border-base);
+  border-radius: 14px;
+  box-shadow: var(--pm-shadow-1);
+  backdrop-filter: none;
+  transition: transform .2s var(--pm-ease), box-shadow .2s var(--pm-ease), border-color .2s;
+}
+
+.model-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--pm-hover-line);
+  box-shadow: var(--pm-shadow-2);
+}
+
+.card-preview {
+  border-radius: 12px 12px 0 0;
+}
+
+/* ---------- 弹窗：PM 纸面面板 ---------- */
+.modal-content {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-base);
+  border-radius: 16px;
+  box-shadow: var(--pm-shadow-2);
+}
+
+.confirm-btn,
+.exclude-btn {
+  background: var(--pm-ink) !important;
+  color: var(--pm-bg) !important;
+  border-radius: 9px !important;
+}
+
+html[data-theme="dark"] .confirm-btn,
+html[data-theme="dark"] .exclude-btn {
+  background: #e8e4da !important;
+  color: #191b20 !important;
+}
+
+.cancel-btn {
+  background: var(--surface-base);
+  border: 1px solid var(--border-base);
+  color: var(--text-primary);
+  border-radius: 9px;
+}
+
+/* ---------- 输入控件 ---------- */
+input,
+select,
+textarea {
+  color: var(--text-primary);
+  background: var(--surface-base);
+  border-color: var(--border-base);
+}

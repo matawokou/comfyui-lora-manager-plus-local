@@ -1,0 +1,12 @@
+.github/
+__pycache__/
+cache/
+backups/
+stats/
+settings.json
+*.bak
+*.bak-*
+*.pyc
+Thumbs.db
+.pytest_cache/
+node_modules/
