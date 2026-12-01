@@ -141,11 +141,12 @@ app.registerExtension({
     ];
     const ALWAYS_HIDDEN = ["webp_method", "jpeg_subsampling"];
 
-    // 执行后前端会把节点撑大来显示输出预览；延迟压回紧凑高度（含标签行），
-    // 预览图按节点宽缩放显示，不再无限撑高
+    // 执行后前端会把节点撑大来显示输出预览（ResizeObserver 按 DOM 内容回写尺寸，
+    // 逐帧钳制会和它打架）。只在执行后延迟压几次高度，其余时间不干预，
+    // 手动拉伸自由，预览图按节点宽缩放显示
     chainCallback(nodeType.prototype, "onExecuted", function () {
       const node = this;
-      setTimeout(() => {
+      const compress = () => {
         const base =
           node.computeSize && node.computeSize()[1] ? node.computeSize()[1] : null;
         if (!base) return;
@@ -154,7 +155,8 @@ app.registerExtension({
           node.size[1] = target;
           if (node.graph) node.graph.setDirtyCanvas(true, true);
         }
-      }, 60);
+      };
+      [60, 400, 1200].forEach((ms) => setTimeout(compress, ms));
     });
 
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
@@ -291,11 +293,10 @@ app.registerExtension({
       }
       ctx.restore();
 
-      // 高度钳制：下限保证标签行可见，上限防止图片预览把节点无限撑高
+      // 只保证下限：标签行可见。上限交给执行后的压缩逻辑，不逐帧钳制
+      // （逐帧钳制会阻止手动拉伸，且与前端 ResizeObserver 冲突导致越压越长）
       const need = baseY + TAB_ROW_HEIGHT + 6;
-      const cap = need + 320;
       if (node.size[1] < need) node.size[1] = need;
-      else if (node.size[1] > cap) node.size[1] = cap;
     });
 
     // --- 标签点击：event, pos(节点局部坐标), canvas；返回 true 拦截拖拽 ---
