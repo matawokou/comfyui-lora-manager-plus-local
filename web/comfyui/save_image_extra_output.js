@@ -203,8 +203,11 @@ app.registerExtension({
       const webpMethodWidget = getWidgetByName(this, "webp_method");
       const jpegSubWidget = getWidgetByName(this, "jpeg_subsampling");
 
+      const embedWorkflowWidget = getWidgetByName(this, "embed_workflow");
+      const losslessWebpWidget = getWidgetByName(this, "lossless_webp");
+
       function updateFormatConditional() {
-        // 格式细分参数已收纳进设置面板之外，保持永久隐藏
+        // 永久隐藏：格式细分参数
         if (webpMethodWidget) {
           webpMethodWidget.disabled = true;
           webpMethodWidget.hidden = true;
@@ -212,6 +215,16 @@ app.registerExtension({
         if (jpegSubWidget) {
           jpegSubWidget.disabled = true;
           jpegSubWidget.hidden = true;
+        }
+        // JPG 后端不支持嵌入工作流 → 置灰；无损 WebP 仅 webp 格式生效
+        const fmt = String(
+          (formatWidget && formatWidget.value) || "png"
+        ).toLowerCase();
+        if (embedWorkflowWidget) {
+          embedWorkflowWidget.disabled = fmt === "jpeg" || fmt === "jpg";
+        }
+        if (losslessWebpWidget) {
+          losslessWebpWidget.disabled = fmt !== "webp";
         }
       }
 
