@@ -238,13 +238,6 @@ class SaveImageLM:
                         "tooltip": "JPEG chroma subsampling level. 0=4:4:4 (best quality), 1=4:2:2, 2=4:2:0 (smallest files). Only applies when file_format is 'jpeg'.",
                     },
                 ),
-                "output_dir": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "tooltip": "自定义保存文件夹。留空 = 默认 output 目录；填相对路径（如 我的图/角色）= output 下的子文件夹；填绝对路径（如 E:/图库）= 直接保存到该目录。",
-                    },
-                ),
                 "embed_workflow": (
                     "BOOLEAN",
                     {
@@ -278,6 +271,14 @@ class SaveImageLM:
                     {
                         "default": False,
                         "tooltip": "Also saves each generated image as a LoRA Manager recipe.",
+                    },
+                ),
+                # 新增参数一律放在末尾：插在中间会让旧工作流的 widgets_values 按位错位
+                "output_dir": (
+                    "STRING",
+                    {
+                        "default": "",
+                        "tooltip": "自定义保存文件夹。留空 = 默认 output 目录；填相对路径（如 我的图/角色）= output 下的子文件夹；填绝对路径（如 E:/图库）= 直接保存到该目录。",
                     },
                 ),
             },
