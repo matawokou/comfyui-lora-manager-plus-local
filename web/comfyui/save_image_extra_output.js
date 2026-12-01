@@ -1,4 +1,5 @@
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
 import { chainCallback, getAllGraphNodes, getWidgetByName } from "./utils.js";
 
 // 无可见参数（预览模式）时标签行的默认起始高度（标题栏 + 输入槽的估算值）
@@ -141,26 +142,30 @@ app.registerExtension({
     ];
     const ALWAYS_HIDDEN = ["webp_method", "jpeg_subsampling"];
 
-    // 执行后前端会把节点撑大来显示输出预览（ResizeObserver 按 DOM 内容回写尺寸，
-    // 逐帧钳制会和它打架）。只在执行后延迟压几次高度，其余时间不干预，
-    // 手动拉伸自由，预览图按节点宽缩放显示
-    chainCallback(nodeType.prototype, "onExecuted", function () {
-      const node = this;
-      const compress = () => {
-        const base =
-          node.computeSize && node.computeSize()[1] ? node.computeSize()[1] : null;
-        if (!base) return;
-        const target = base + TAB_ROW_HEIGHT + 8;
-        if (node.size[1] > target + 8) {
-          node.size[1] = target;
-          if (node.graph) node.graph.setDirtyCanvas(true, true);
-        }
-      };
-      [60, 400, 1200].forEach((ms) => setTimeout(compress, ms));
-    });
-
+    // 输出预览不再用前端 DOM 方案（hideOutputImages）：DOM 图片与节点高度互相撑，
+    // 经 ResizeObserver 形成无限增长死循环。预览改由本扩展直接画在画布上，高度可控
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
       const node = this;
+      node.hideOutputImages = true;
+      node.__lmImgs = null;
+
+      const onExecutedImgs = (event) => {
+        const d = event.detail;
+        if (d.node !== node.id || !d.output?.images?.length) return;
+        node.__lmImgs = d.output.images.map((src) => {
+          const img = new Image();
+          img.onload = () => node.graph?.setDirtyCanvas(true, true);
+          img.src = api.apiURL("view?" + new URLSearchParams(src));
+          return img;
+        });
+        if (node.graph) node.graph.setDirtyCanvas(true, true);
+      };
+      api.addEventListener("executed", onExecutedImgs);
+      const origOnRemoved = node.onRemoved;
+      node.onRemoved = function () {
+        api.removeEventListener("executed", onExecutedImgs);
+        return origOnRemoved?.apply(this, arguments);
+      };
 
       // 永久隐藏：格式由标签页控制，细分参数暂不开放
       for (const name of ALWAYS_HIDDEN.concat(["file_format"])) {
@@ -293,7 +298,29 @@ app.registerExtension({
       }
       ctx.restore();
 
-      // 只保证下限：标签行可见。上限交给执行后的压缩逻辑，不逐帧钳制
+      // 画输出预览图（最后一张）：等比缩放，高度上限 220
+      const imgs = node.__lmImgs;
+      const img = imgs && imgs.length ? imgs[imgs.length - 1] : null;
+      if (img && img.naturalWidth && img.naturalHeight) {
+        const drawY = baseY + TAB_ROW_HEIGHT + 4;
+        const maxW = width - 12;
+        const maxH = 220;
+        const scale = Math.min(
+          maxW / img.naturalWidth,
+          maxH / img.naturalHeight
+        );
+        const dw = img.naturalWidth * scale;
+        const dh = img.naturalHeight * scale;
+        try {
+          ctx.drawImage(img, (width - dw) / 2, drawY, dw, dh);
+        } catch (e) {
+          /* 图片未就绪时忽略 */
+        }
+        const bottom = drawY + dh + 6;
+        if (node.size[1] < bottom) node.size[1] = bottom;
+      }
+
+      // 只保证下限：标签行（和预览图）可见。上限不逐帧干预，
       // （逐帧钳制会阻止手动拉伸，且与前端 ResizeObserver 冲突导致越压越长）
       const need = baseY + TAB_ROW_HEIGHT + 6;
       if (node.size[1] < need) node.size[1] = need;
