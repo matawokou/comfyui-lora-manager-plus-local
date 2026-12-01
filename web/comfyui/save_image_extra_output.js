@@ -116,6 +116,20 @@ app.registerExtension({
       return;
     }
 
+    // 执行后前端会把节点撑大来显示输出预览；延迟压回紧凑高度，
+    // 预览图会按节点宽度缩放显示（小图），不再占满半屏。
+    chainCallback(nodeType.prototype, "onExecuted", function () {
+      const node = this;
+      setTimeout(() => {
+        const target =
+          node.computeSize && node.computeSize()[1] ? node.computeSize()[1] : null;
+        if (target && node.size[1] > target + 8) {
+          node.size[1] = target;
+          if (node.graph) node.graph.setDirtyCanvas(true, true);
+        }
+      }, 60);
+    });
+
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
       // Find the filename_prefix widget
       const widget = getWidgetByName(this, "filename_prefix");
@@ -146,6 +160,22 @@ app.registerExtension({
           jpegSubWidget.disabled = fmt !== "jpeg";
           jpegSubWidget.hidden = fmt !== "jpeg";
         }
+      }
+
+      // --- 紧凑布局：隐藏低频参数，收窄节点宽度 ---
+      // 这些参数保持默认行为（hidden 不影响取值与序列化），需要时可在节点上右键恢复
+      const compactHiddenWidgets = [
+        "save_with_metadata",
+        "add_loras_to_prompt",
+        "add_counter_to_filename",
+        "save_as_recipe"
+      ];
+      for (const name of compactHiddenWidgets) {
+        const widget = getWidgetByName(this, name);
+        if (widget) widget.hidden = true;
+      }
+      if (this.size && this.size[0] > 340) {
+        this.size[0] = 340;
       }
 
       // Set initial state

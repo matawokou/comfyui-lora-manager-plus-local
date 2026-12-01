@@ -238,6 +238,13 @@ class SaveImageLM:
                         "tooltip": "JPEG chroma subsampling level. 0=4:4:4 (best quality), 1=4:2:2, 2=4:2:0 (smallest files). Only applies when file_format is 'jpeg'.",
                     },
                 ),
+                "output_dir": (
+                    "STRING",
+                    {
+                        "default": "",
+                        "tooltip": "自定义保存文件夹。留空 = 默认 output 目录；填相对路径（如 我的图/角色）= output 下的子文件夹；填绝对路径（如 E:/图库）= 直接保存到该目录。",
+                    },
+                ),
                 "embed_workflow": (
                     "BOOLEAN",
                     {
@@ -812,6 +819,7 @@ class SaveImageLM:
         add_counter_to_filename=True,
         save_as_recipe=False,
         add_loras_to_prompt=False,
+        output_dir="",
     ):
         """Save images with metadata"""
         results = []
@@ -826,9 +834,19 @@ class SaveImageLM:
         filename_prefix = self.format_filename(filename_prefix, metadata_dict)
 
         # Get initial save path info once for the batch
+        # 自定义保存文件夹：空 = 默认 output；相对路径 = output 子目录；绝对路径 = 该目录
+        target_dir = self.output_dir
+        custom_dir = (output_dir or "").strip()
+        if custom_dir:
+            custom_norm = custom_dir.replace("\\", "/")
+            drive, _ = os.path.splitdrive(custom_norm)
+            if drive:
+                target_dir = custom_norm
+            else:
+                target_dir = os.path.join(self.output_dir, custom_norm)
         full_output_folder, filename, counter, subfolder, processed_prefix = (
             folder_paths.get_save_image_path(
-                filename_prefix, self.output_dir, images[0].shape[1], images[0].shape[0]
+                filename_prefix, target_dir, images[0].shape[1], images[0].shape[0]
             )
         )
 
@@ -963,6 +981,7 @@ class SaveImageLM:
         add_counter_to_filename=True,
         save_as_recipe=False,
         add_loras_to_prompt=False,
+        output_dir="",
     ):
         """Process and save image with metadata"""
         # Make sure the output directory exists
@@ -995,6 +1014,7 @@ class SaveImageLM:
             add_counter_to_filename,
             save_as_recipe,
             add_loras_to_prompt,
+            output_dir,
         )
 
         return {
