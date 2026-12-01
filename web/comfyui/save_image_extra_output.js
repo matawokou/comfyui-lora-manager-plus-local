@@ -116,61 +116,7 @@ app.registerExtension({
       return;
     }
 
-    // --- 顶部标签页：保存 | 预览 | PNG | JPG | WEBP | 设置 ---
-    const TAB_DEFS = [
-      { id: "save", label: "保存" },
-      { id: "preview", label: "预览" },
-      { id: "png", label: "PNG" },
-      { id: "jpg", label: "JPG" },
-      { id: "webp", label: "WEBP" },
-      { id: "settings", label: "设置" }
-    ];
-    const FORMAT_TABS = { png: "png", jpg: "jpeg", webp: "webp" };
-    const SETTINGS_WIDGETS = [
-      "filename_prefix",
-      "quality",
-      "embed_workflow",
-      "save_with_metadata",
-      "add_loras_to_prompt",
-      "add_counter_to_filename",
-      "save_as_recipe",
-      "lossless_webp"
-    ];
-    const ALWAYS_HIDDEN = ["webp_method", "jpeg_subsampling"];
-
-    const TAB_ROW_HEIGHT = 24;
-    // 标签行固定 Y（标题栏 ~30 + images 输入槽 ~30），不用测量值，避免坐标错位
-    const TAB_FIXED_Y = 60;
-
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
-      const node = this;
-
-      // 永久隐藏：格式由标签页控制，细分参数暂不开放
-      for (const name of ALWAYS_HIDDEN.concat(["file_format"])) {
-        const w = getWidgetByName(node, name);
-        if (w) w.hidden = true;
-      }
-
-      // 视图状态：save（保存参数）/ preview（纯预览）/ settings（设置面板）
-      if (!node.properties.lmView) node.properties.lmView = "save";
-      const applyView = () => {
-        const view = node.properties.lmView || "save";
-        const setVis = (name, vis) => {
-          const w = getWidgetByName(node, name);
-          if (w) w.hidden = !vis;
-        };
-        // 文件名、文件夹与全部开关参数统一在「设置」面板显示
-        for (const name of SETTINGS_WIDGETS) setVis(name, view === "settings");
-        if (node.graph) node.graph.setDirtyCanvas(true, true);
-      };
-      node.__lmApplyView = applyView;
-      applyView();
-
-      if (node.size && node.size[0] > 340) {
-        node.size[0] = 340;
-      }
-
-
       // Find the filename_prefix widget
       const widget = getWidgetByName(this, "filename_prefix");
       if (!widget) {
@@ -190,28 +136,15 @@ app.registerExtension({
       const webpMethodWidget = getWidgetByName(this, "webp_method");
       const jpegSubWidget = getWidgetByName(this, "jpeg_subsampling");
 
-      const embedWorkflowWidget = getWidgetByName(this, "embed_workflow");
-      const losslessWebpWidget = getWidgetByName(this, "lossless_webp");
-
       function updateFormatConditional() {
-        // 永久隐藏：格式细分参数
+        const fmt = formatWidget?.value;
         if (webpMethodWidget) {
-          webpMethodWidget.disabled = true;
-          webpMethodWidget.hidden = true;
+          webpMethodWidget.disabled = fmt !== "webp";
+          webpMethodWidget.hidden = fmt !== "webp";
         }
         if (jpegSubWidget) {
-          jpegSubWidget.disabled = true;
-          jpegSubWidget.hidden = true;
-        }
-        // JPG 后端不支持嵌入工作流 → 置灰；无损 WebP 仅 webp 格式生效
-        const fmt = String(
-          (formatWidget && formatWidget.value) || "png"
-        ).toLowerCase();
-        if (embedWorkflowWidget) {
-          embedWorkflowWidget.disabled = fmt === "jpeg" || fmt === "jpg";
-        }
-        if (losslessWebpWidget) {
-          losslessWebpWidget.disabled = fmt !== "webp";
+          jpegSubWidget.disabled = fmt !== "jpeg";
+          jpegSubWidget.hidden = fmt !== "jpeg";
         }
       }
 
@@ -226,83 +159,6 @@ app.registerExtension({
           updateFormatConditional();
         };
       }
-    });
-
-    // --- 标签行：画在主画布固定坐标（与 onMouseDown 同一坐标系）---
-    // 图片由前端原生显示（截图已证明正常且不撑高），这里只画标签，不碰 node.size、
-    // 不拦截 imgs、不设 hideOutputImages——彻底告别自绘预览的坐标错位和空白。
-    chainCallback(nodeType.prototype, "onDrawBackground", function (ctx) {
-      const node = this;
-      const view = node.properties.lmView || "save";
-      const formatWidget = getWidgetByName(node, "file_format");
-      const fmt = String(
-        (formatWidget && formatWidget.value) || "png"
-      ).toLowerCase();
-      const fmtId = fmt === "jpeg" ? "jpg" : fmt;
-      const width = node.size[0];
-      const colW = width / TAB_DEFS.length;
-      const baseY = TAB_FIXED_Y;
-      node.__lmTabHit = { y0: baseY, y1: baseY + TAB_ROW_HEIGHT };
-
-      ctx.save();
-      for (let i = 0; i < TAB_DEFS.length; i++) {
-        const tab = TAB_DEFS[i];
-        const x0 = i * colW;
-        let selected = tab.id === view;
-        if (
-          tab.id === fmtId &&
-          !selected &&
-          (view === "save" || view === "settings")
-        ) {
-          selected = true;
-        }
-        ctx.fillStyle = selected ? "#e8a03c" : "#3a3a44";
-        ctx.fillRect(x0 + 1, baseY, colW - 2, TAB_ROW_HEIGHT);
-        ctx.fillStyle = selected ? "#26201a" : "#9a9aa2";
-        ctx.font = "12px Arial, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(tab.label, x0 + colW / 2, baseY + TAB_ROW_HEIGHT / 2);
-      }
-      // 版本标记 v6
-      ctx.fillStyle = "#7fdb7f";
-      ctx.font = "10px Arial, sans-serif";
-      ctx.textAlign = "right";
-      ctx.textBaseline = "top";
-      ctx.fillText("v6", width - 3, baseY + TAB_ROW_HEIGHT + 2);
-      ctx.restore();
-    });
-
-    // --- 标签点击：event, pos(节点局部坐标), canvas；返回 true 拦截拖拽 ---
-    // 命中区 __lmTabHit 由上面的 onDrawBackground 用固定坐标记录
-    chainCallback(nodeType.prototype, "onMouseDown", function (event, pos) {
-      const node = this;
-      const hit = node.__lmTabHit;
-      if (!hit) return false;
-      const localY = pos[1];
-      if (localY < hit.y0 || localY > hit.y1) return false;
-      const width = node.size[0];
-      const localX = Math.max(0, Math.min(pos[0], width - 0.01));
-      const index = Math.floor(localX / (width / TAB_DEFS.length));
-      const tab = TAB_DEFS[Math.min(TAB_DEFS.length - 1, Math.max(0, index))];
-
-      if (tab.id === "save" || tab.id === "preview" || tab.id === "settings") {
-        node.properties.lmView = tab.id;
-        if (node.__lmApplyView) node.__lmApplyView();
-      } else {
-        // 格式标签：改格式，同时把它作为当前视图（高亮跟着走，一次只亮一个）
-        const formatWidget = getWidgetByName(node, "file_format");
-        if (formatWidget) {
-          formatWidget.value = FORMAT_TABS[tab.id] || "png";
-          if (typeof formatWidget.callback === "function") {
-            formatWidget.callback.call(formatWidget, formatWidget.value);
-          }
-        }
-        node.properties.lmView = tab.id;
-        if (node.__lmApplyView) node.__lmApplyView();
-      }
-      if (node.graph) node.graph.setDirtyCanvas(true, true);
-      return true;
     });
   },
 });
