@@ -245,6 +245,11 @@ app.registerExtension({
     chainCallback(nodeType.prototype, "onDrawBackground", function (ctx) {
       const node = this;
       const view = node.properties.lmView || "save";
+      const formatWidget = getWidgetByName(node, "file_format");
+      const fmt = String(
+        (formatWidget && formatWidget.value) || "png"
+      ).toLowerCase();
+      const fmtId = fmt === "jpeg" ? "jpg" : fmt;
       const visible = (node.widgets || []).filter((w) => !w.hidden);
       // 标签行画在最后一个可见参数之下，避免压住参数行
       let bottomY = LiteGraphFallbackTop;
@@ -263,8 +268,16 @@ app.registerExtension({
       for (let i = 0; i < TAB_DEFS.length; i++) {
         const tab = TAB_DEFS[i];
         const x0 = i * colW;
-        // 一次只亮一个：当前点击过的标签；格式标签仅在作为"当前视图"时点亮
-        const selected = tab.id === view;
+        // 高亮规则：当前视图标签亮；「保存/设置」视图下当前格式也亮（格式在此有意义）；
+        // 「预览」视图和「点了格式标签」时只亮一个
+        let selected = tab.id === view;
+        if (
+          tab.id === fmtId &&
+          !selected &&
+          (view === "save" || view === "settings")
+        ) {
+          selected = true;
+        }
         ctx.fillStyle = selected ? "#e8a03c" : "#3a3a44";
         ctx.fillRect(x0 + 1, baseY, colW - 2, TAB_ROW_HEIGHT);
         ctx.fillStyle = selected ? "#26201a" : "#9a9aa2";
