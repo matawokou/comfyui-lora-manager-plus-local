@@ -249,11 +249,14 @@ app.registerExtension({
       const formatWidget = getWidgetByName(node, "file_format");
       const fmt = String((formatWidget && formatWidget.value) || "png").toLowerCase();
       const visible = (node.widgets || []).filter((w) => !w.hidden);
-      const firstY =
-        visible.length && visible[0].last_y != null
-          ? visible[0].last_y
-          : LiteGraphFallbackTop;
-      const baseY = firstY + 24 + 6;
+      // 标签行画在最后一个可见参数之下，避免压住参数行
+      let bottomY = LiteGraphFallbackTop;
+      for (const w of visible) {
+        if (w.last_y != null) {
+          bottomY = Math.max(bottomY, w.last_y + (w.computedHeight || 24));
+        }
+      }
+      const baseY = bottomY + 6;
       const width = node.size[0];
       const colW = width / TAB_DEFS.length;
       node.__lmTabTop = baseY;
