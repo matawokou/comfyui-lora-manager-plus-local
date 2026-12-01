@@ -836,8 +836,9 @@ class SaveImageLM:
 
         # Get initial save path info once for the batch
         # 自定义保存文件夹：空 = 默认 output；相对路径 = output 子目录；绝对路径 = 该目录
+        # 容错：旧工作流错位可能传来布尔值等非字符串，统一转成字符串，避免 .strip() 崩溃
         target_dir = self.output_dir
-        custom_dir = (output_dir or "").strip()
+        custom_dir = str(output_dir or "").strip()
         if custom_dir:
             custom_norm = custom_dir.replace("\\", "/")
             drive, _ = os.path.splitdrive(custom_norm)
