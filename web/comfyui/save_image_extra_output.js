@@ -1,5 +1,4 @@
 import { app } from "../../scripts/app.js";
-import { api } from "../../scripts/api.js";
 import { chainCallback, getAllGraphNodes, getWidgetByName } from "./utils.js";
 
 /**
@@ -139,184 +138,12 @@ app.registerExtension({
     ];
     const ALWAYS_HIDDEN = ["webp_method", "jpeg_subsampling"];
 
-    // ===== 预览 Widget（参考 xzg 最终输出图片节点的成熟模式）=====
-    // 要点：1) hideOutputImages 停用前端 DOM 图片区——DOM 图片与节点高度经
-    // ResizeObserver 互相撑，形成无限增长死循环；2) 预览做成 custom widget，
-    // 用 computeLayoutSize 向前端声明布局契约（前端按契约分配空间、不回写内容高度），
-    // draw() 里画标签行与预览图，全程不修改 node.size，高度天然稳定。
     const TAB_ROW_HEIGHT = 24;
-    const PREVIEW_MIN_H = 180;
-
-    class LmSavePreviewWidget {
-      constructor(name, node) {
-        this.type = "custom";
-        this.name = name;
-        this.node = node;
-        this._value = { images: [] };
-        this.options = { serialize: false };
-        // Nodes 2.0 布局契约：声明最小空间，前端据此分配，不回写内容高度
-        this.computeLayoutSize = () => ({ minHeight: PREVIEW_MIN_H, minWidth: 0 });
-      }
-
-      get value() {
-        return this._value;
-      }
-      set value(v) {
-        this._value.images = Array.isArray(v) ? v : v?.images || [];
-      }
-
-      _ensureImg(imgData) {
-        if (!imgData || (imgData.img && imgData.img.naturalWidth)) return;
-        if (imgData._loading) return;
-        imgData._loading = true;
-        const img = new Image();
-        img.onload = () => {
-          this.node.graph?.setDirtyCanvas(true, true);
-          this.triggerDraw?.();
-        };
-        img.src = imgData.url;
-        imgData.img = img;
-      }
-
-      setImages(descs) {
-        this._value.images = descs || [];
-        if (this._value.images.length) {
-          // 只预加载最后一张（当前显示的）
-          this._ensureImg(this._value.images[this._value.images.length - 1]);
-        }
-        this.node.graph?.setDirtyCanvas(true, true);
-        this.triggerDraw?.();
-      }
-
-      computeSize(width) {
-        const ns = this.node.size;
-        const h =
-          Array.isArray(ns) && isFinite(ns[1]) ? ns[1] : PREVIEW_MIN_H + 40;
-        return [typeof width === "number" ? width : 270, h];
-      }
-
-      draw(ctx, node, width, y) {
-        const view = node.properties.lmView || "save";
-        const formatWidget = getWidgetByName(node, "file_format");
-        const fmt = String(
-          (formatWidget && formatWidget.value) || "png"
-        ).toLowerCase();
-        const fmtId = fmt === "jpeg" ? "jpg" : fmt;
-
-        // ── 标签行（画在本 widget 区域顶部）──
-        const colW = width / TAB_DEFS.length;
-        node.__lmTabHit = { y0: y, y1: y + TAB_ROW_HEIGHT };
-        ctx.save();
-        for (let i = 0; i < TAB_DEFS.length; i++) {
-          const tab = TAB_DEFS[i];
-          const x0 = i * colW;
-          // 高亮规则：当前视图亮；「保存/设置」视图下当前格式也亮；其余单亮
-          let selected = tab.id === view;
-          if (
-            tab.id === fmtId &&
-            !selected &&
-            (view === "save" || view === "settings")
-          ) {
-            selected = true;
-          }
-          ctx.fillStyle = selected ? "#e8a03c" : "#3a3a44";
-          ctx.fillRect(x0 + 1, y, colW - 2, TAB_ROW_HEIGHT);
-          ctx.fillStyle = selected ? "#26201a" : "#9a9aa2";
-          ctx.font = "12px Arial, sans-serif";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(tab.label, x0 + colW / 2, y + TAB_ROW_HEIGHT / 2);
-        }
-        // 版本标记：确认浏览器加载的是最新前端代码
-        ctx.fillStyle = "#7fdb7f";
-        ctx.font = "10px Arial, sans-serif";
-        ctx.textAlign = "right";
-        ctx.textBaseline = "top";
-        ctx.fillText("v5", width - 3, y + TAB_ROW_HEIGHT + 2);
-        ctx.restore();
-
-        // ── 预览区：填满标签行以下的剩余空间，全程不修改 node.size ──
-        const areaTop = y + TAB_ROW_HEIGHT + 6;
-        const areaH = Math.max(60, (node.size?.[1] || 300) - areaTop - 10);
-        const areaW = width - 12;
-        const imgs = this._value.images;
-        const imgData = imgs.length ? imgs[imgs.length - 1] : null;
-        this._ensureImg(imgData);
-        ctx.save();
-        ctx.fillStyle = "#1f1f1f";
-        ctx.fillRect(6, areaTop, areaW, areaH);
-        if (imgData?.img?.naturalWidth && imgData.img.naturalHeight) {
-          const scale = Math.min(
-            areaW / imgData.img.naturalWidth,
-            areaH / imgData.img.naturalHeight
-          );
-          const dw = imgData.img.naturalWidth * scale;
-          const dh = imgData.img.naturalHeight * scale;
-          try {
-            ctx.drawImage(
-              imgData.img,
-              6 + (areaW - dw) / 2,
-              areaTop + (areaH - dh) / 2,
-              dw,
-              dh
-            );
-          } catch (e) {
-            /* 图片未就绪时忽略 */
-          }
-        } else {
-          ctx.fillStyle = "#666";
-          ctx.font = "12px Arial, sans-serif";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText("输出预览区（生成后显示）", width / 2, areaTop + areaH / 2);
-        }
-        ctx.restore();
-      }
-    }
+    // 标签行固定 Y（标题栏 ~30 + images 输入槽 ~30），不用测量值，避免坐标错位
+    const TAB_FIXED_Y = 60;
 
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
       const node = this;
-      // 停用前端 DOM 图片区（死循环根源），预览走上方自绘 widget
-      node.hideOutputImages = true;
-
-      const previewWidget = new LmSavePreviewWidget("lm_preview", node);
-      node.addCustomWidget(previewWidget);
-
-      // xzg 同款防御：前端会把 widget.width 写成面板侧行宽，导致绘制区溢出/随面板抖动。
-      // 锁成只读访问器，始终跟随节点实际宽度。
-      Object.defineProperty(previewWidget, "width", {
-        configurable: true,
-        get() {
-          return node.size?.[0] || 340;
-        },
-        set(_) {},
-      });
-      // 确保预览 widget 排在 widgets 数组最后（其余参数在上）
-      if (node.widgets) {
-        node.widgets = [
-          ...node.widgets.filter((w) => w !== previewWidget),
-          previewWidget,
-        ];
-      }
-
-      node.__lmPreviewWidget = previewWidget;
-
-      const onExecutedImgs = (event) => {
-        const d = event.detail;
-        if (d.node !== node.id || !d.output?.images?.length) return;
-        previewWidget.setImages(
-          d.output.images.map((src) => ({
-            url: api.apiURL("view?" + new URLSearchParams(src)),
-            name: src.filename,
-          }))
-        );
-      };
-      api.addEventListener("executed", onExecutedImgs);
-      const origOnRemoved = node.onRemoved;
-      node.onRemoved = function () {
-        api.removeEventListener("executed", onExecutedImgs);
-        return origOnRemoved?.apply(this, arguments);
-      };
 
       // 永久隐藏：格式由标签页控制，细分参数暂不开放
       for (const name of ALWAYS_HIDDEN.concat(["file_format"])) {
@@ -401,37 +228,53 @@ app.registerExtension({
       }
     });
 
-    // 关键防御（照抄 xzg）：前端在节点有 ui.images 后会偷偷追加 $$canvas-image-preview
-    // 虚拟 widget 并回写 this.imgs，hideOutputImages 只在创建时设一次挡不住——
-    // 每帧清掉，才不会在自定义预览之上叠一个由 ResizeObserver 撑高的 DOM 图片。
-    chainCallback(nodeType.prototype, "onDrawBackground", function () {
+    // --- 标签行：画在主画布固定坐标（与 onMouseDown 同一坐标系）---
+    // 图片由前端原生显示（截图已证明正常且不撑高），这里只画标签，不碰 node.size、
+    // 不拦截 imgs、不设 hideOutputImages——彻底告别自绘预览的坐标错位和空白。
+    chainCallback(nodeType.prototype, "onDrawBackground", function (ctx) {
       const node = this;
-      if (node.imgs && node.imgs.length) node.imgs = [];
-      if (node.widgets) {
-        const vi = node.widgets.findIndex(
-          (w) => w && w.name === "$$canvas-image-preview"
-        );
-        if (vi >= 0) {
-          const w = node.widgets[vi];
-          if (w && typeof w.onRemove === "function") {
-            try {
-              w.onRemove();
-            } catch (e) {
-              /* ignore */
-            }
-          }
-          node.widgets.splice(vi, 1);
-        }
-      }
-    });
+      const view = node.properties.lmView || "save";
+      const formatWidget = getWidgetByName(node, "file_format");
+      const fmt = String(
+        (formatWidget && formatWidget.value) || "png"
+      ).toLowerCase();
+      const fmtId = fmt === "jpeg" ? "jpg" : fmt;
+      const width = node.size[0];
+      const colW = width / TAB_DEFS.length;
+      const baseY = TAB_FIXED_Y;
+      node.__lmTabHit = { y0: baseY, y1: baseY + TAB_ROW_HEIGHT };
 
-    // configure（工作流加载）后前端可能重置 hideOutputImages，再关一次
-    chainCallback(nodeType.prototype, "onConfigure", function () {
-      this.hideOutputImages = true;
+      ctx.save();
+      for (let i = 0; i < TAB_DEFS.length; i++) {
+        const tab = TAB_DEFS[i];
+        const x0 = i * colW;
+        let selected = tab.id === view;
+        if (
+          tab.id === fmtId &&
+          !selected &&
+          (view === "save" || view === "settings")
+        ) {
+          selected = true;
+        }
+        ctx.fillStyle = selected ? "#e8a03c" : "#3a3a44";
+        ctx.fillRect(x0 + 1, baseY, colW - 2, TAB_ROW_HEIGHT);
+        ctx.fillStyle = selected ? "#26201a" : "#9a9aa2";
+        ctx.font = "12px Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tab.label, x0 + colW / 2, baseY + TAB_ROW_HEIGHT / 2);
+      }
+      // 版本标记 v6
+      ctx.fillStyle = "#7fdb7f";
+      ctx.font = "10px Arial, sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+      ctx.fillText("v6", width - 3, baseY + TAB_ROW_HEIGHT + 2);
+      ctx.restore();
     });
 
     // --- 标签点击：event, pos(节点局部坐标), canvas；返回 true 拦截拖拽 ---
-    // 命中区 __lmTabHit 由预览 widget 的 draw() 在绘制时记录
+    // 命中区 __lmTabHit 由上面的 onDrawBackground 用固定坐标记录
     chainCallback(nodeType.prototype, "onMouseDown", function (event, pos) {
       const node = this;
       const hit = node.__lmTabHit;
