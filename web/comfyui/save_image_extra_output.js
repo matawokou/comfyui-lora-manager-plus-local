@@ -2,9 +2,6 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { chainCallback, getAllGraphNodes, getWidgetByName } from "./utils.js";
 
-// 无可见参数（预览模式）时标签行的默认起始高度（标题栏 + 输入槽的估算值）
-const LiteGraphFallbackTop = 64;
-
 /**
  * Format a date string using the given pattern (e.g. "yyyy-MM-dd").
  * Supports: yyyy, yy, MM, M, dd, d, hh, h, mm, m, ss, s
@@ -142,23 +139,158 @@ app.registerExtension({
     ];
     const ALWAYS_HIDDEN = ["webp_method", "jpeg_subsampling"];
 
-    // 输出预览不再用前端 DOM 方案（hideOutputImages）：DOM 图片与节点高度互相撑，
-    // 经 ResizeObserver 形成无限增长死循环。预览改由本扩展直接画在画布上，高度可控
+    // ===== 预览 Widget（参考 xzg 最终输出图片节点的成熟模式）=====
+    // 要点：1) hideOutputImages 停用前端 DOM 图片区——DOM 图片与节点高度经
+    // ResizeObserver 互相撑，形成无限增长死循环；2) 预览做成 custom widget，
+    // 用 computeLayoutSize 向前端声明布局契约（前端按契约分配空间、不回写内容高度），
+    // draw() 里画标签行与预览图，全程不修改 node.size，高度天然稳定。
+    const TAB_ROW_HEIGHT = 24;
+    const PREVIEW_MIN_H = 180;
+
+    class LmSavePreviewWidget {
+      constructor(name, node) {
+        this.type = "custom";
+        this.name = name;
+        this.node = node;
+        this._value = { images: [] };
+        this.options = { serialize: false };
+        // Nodes 2.0 布局契约：声明最小空间，前端据此分配，不回写内容高度
+        this.computeLayoutSize = () => ({ minHeight: PREVIEW_MIN_H, minWidth: 0 });
+      }
+
+      get value() {
+        return this._value;
+      }
+      set value(v) {
+        this._value.images = Array.isArray(v) ? v : v?.images || [];
+      }
+
+      _ensureImg(imgData) {
+        if (!imgData || (imgData.img && imgData.img.naturalWidth)) return;
+        if (imgData._loading) return;
+        imgData._loading = true;
+        const img = new Image();
+        img.onload = () => {
+          this.node.graph?.setDirtyCanvas(true, true);
+          this.triggerDraw?.();
+        };
+        img.src = imgData.url;
+        imgData.img = img;
+      }
+
+      setImages(descs) {
+        this._value.images = descs || [];
+        if (this._value.images.length) {
+          // 只预加载最后一张（当前显示的）
+          this._ensureImg(this._value.images[this._value.images.length - 1]);
+        }
+        this.node.graph?.setDirtyCanvas(true, true);
+        this.triggerDraw?.();
+      }
+
+      computeSize(width) {
+        const ns = this.node.size;
+        const h =
+          Array.isArray(ns) && isFinite(ns[1]) ? ns[1] : PREVIEW_MIN_H + 40;
+        return [typeof width === "number" ? width : 270, h];
+      }
+
+      draw(ctx, node, width, y) {
+        const view = node.properties.lmView || "save";
+        const formatWidget = getWidgetByName(node, "file_format");
+        const fmt = String(
+          (formatWidget && formatWidget.value) || "png"
+        ).toLowerCase();
+        const fmtId = fmt === "jpeg" ? "jpg" : fmt;
+
+        // ── 标签行（画在本 widget 区域顶部）──
+        const colW = width / TAB_DEFS.length;
+        node.__lmTabHit = { y0: y, y1: y + TAB_ROW_HEIGHT };
+        ctx.save();
+        for (let i = 0; i < TAB_DEFS.length; i++) {
+          const tab = TAB_DEFS[i];
+          const x0 = i * colW;
+          // 高亮规则：当前视图亮；「保存/设置」视图下当前格式也亮；其余单亮
+          let selected = tab.id === view;
+          if (
+            tab.id === fmtId &&
+            !selected &&
+            (view === "save" || view === "settings")
+          ) {
+            selected = true;
+          }
+          ctx.fillStyle = selected ? "#e8a03c" : "#3a3a44";
+          ctx.fillRect(x0 + 1, y, colW - 2, TAB_ROW_HEIGHT);
+          ctx.fillStyle = selected ? "#26201a" : "#9a9aa2";
+          ctx.font = "12px Arial, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tab.label, x0 + colW / 2, y + TAB_ROW_HEIGHT / 2);
+        }
+        // 版本标记：确认浏览器加载的是最新前端代码
+        ctx.fillStyle = "#7fdb7f";
+        ctx.font = "10px Arial, sans-serif";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "top";
+        ctx.fillText("v5", width - 3, y + TAB_ROW_HEIGHT + 2);
+        ctx.restore();
+
+        // ── 预览区：填满标签行以下的剩余空间，全程不修改 node.size ──
+        const areaTop = y + TAB_ROW_HEIGHT + 6;
+        const areaH = Math.max(60, (node.size?.[1] || 300) - areaTop - 10);
+        const areaW = width - 12;
+        const imgs = this._value.images;
+        const imgData = imgs.length ? imgs[imgs.length - 1] : null;
+        this._ensureImg(imgData);
+        ctx.save();
+        ctx.fillStyle = "#1f1f1f";
+        ctx.fillRect(6, areaTop, areaW, areaH);
+        if (imgData?.img?.naturalWidth && imgData.img.naturalHeight) {
+          const scale = Math.min(
+            areaW / imgData.img.naturalWidth,
+            areaH / imgData.img.naturalHeight
+          );
+          const dw = imgData.img.naturalWidth * scale;
+          const dh = imgData.img.naturalHeight * scale;
+          try {
+            ctx.drawImage(
+              imgData.img,
+              6 + (areaW - dw) / 2,
+              areaTop + (areaH - dh) / 2,
+              dw,
+              dh
+            );
+          } catch (e) {
+            /* 图片未就绪时忽略 */
+          }
+        } else {
+          ctx.fillStyle = "#666";
+          ctx.font = "12px Arial, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("输出预览区（生成后显示）", width / 2, areaTop + areaH / 2);
+        }
+        ctx.restore();
+      }
+    }
+
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
       const node = this;
+      // 停用前端 DOM 图片区（死循环根源），预览走上方自绘 widget
       node.hideOutputImages = true;
-      node.__lmImgs = null;
+
+      const previewWidget = new LmSavePreviewWidget("lm_preview", node);
+      node.addCustomWidget(previewWidget);
 
       const onExecutedImgs = (event) => {
         const d = event.detail;
         if (d.node !== node.id || !d.output?.images?.length) return;
-        node.__lmImgs = d.output.images.map((src) => {
-          const img = new Image();
-          img.onload = () => node.graph?.setDirtyCanvas(true, true);
-          img.src = api.apiURL("view?" + new URLSearchParams(src));
-          return img;
-        });
-        if (node.graph) node.graph.setDirtyCanvas(true, true);
+        previewWidget.setImages(
+          d.output.images.map((src) => ({
+            url: api.apiURL("view?" + new URLSearchParams(src)),
+            name: src.filename,
+          }))
+        );
       };
       api.addEventListener("executed", onExecutedImgs);
       const origOnRemoved = node.onRemoved;
@@ -250,92 +382,8 @@ app.registerExtension({
       }
     });
 
-    // --- 标签行绘制：画在参数行下方，当前项琥珀高亮 ---
-    const TAB_ROW_HEIGHT = 26;
-    chainCallback(nodeType.prototype, "onDrawBackground", function (ctx) {
-      const node = this;
-      const view = node.properties.lmView || "save";
-      const formatWidget = getWidgetByName(node, "file_format");
-      const fmt = String(
-        (formatWidget && formatWidget.value) || "png"
-      ).toLowerCase();
-      const fmtId = fmt === "jpeg" ? "jpg" : fmt;
-      const visible = (node.widgets || []).filter((w) => !w.hidden);
-      // 标签行画在最后一个可见参数之下，避免压住参数行
-      let bottomY = LiteGraphFallbackTop;
-      for (const w of visible) {
-        if (w.last_y != null) {
-          bottomY = Math.max(bottomY, w.last_y + (w.computedHeight || 24));
-        }
-      }
-      const baseY = bottomY + 6;
-      const width = node.size[0];
-      const colW = width / TAB_DEFS.length;
-      node.__lmTabTop = baseY;
-      node.__lmTabHit = { y0: baseY, y1: baseY + TAB_ROW_HEIGHT };
-
-      ctx.save();
-      for (let i = 0; i < TAB_DEFS.length; i++) {
-        const tab = TAB_DEFS[i];
-        const x0 = i * colW;
-        // 高亮规则：当前视图标签亮；「保存/设置」视图下当前格式也亮（格式在此有意义）；
-        // 「预览」视图和「点了格式标签」时只亮一个
-        let selected = tab.id === view;
-        if (
-          tab.id === fmtId &&
-          !selected &&
-          (view === "save" || view === "settings")
-        ) {
-          selected = true;
-        }
-        ctx.fillStyle = selected ? "#e8a03c" : "#3a3a44";
-        ctx.fillRect(x0 + 1, baseY, colW - 2, TAB_ROW_HEIGHT);
-        ctx.fillStyle = selected ? "#26201a" : "#9a9aa2";
-        ctx.font = "12px Arial, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(tab.label, x0 + colW / 2, baseY + TAB_ROW_HEIGHT / 2);
-      }
-      ctx.restore();
-
-      // 版本标记：用于确认浏览器加载的是最新前端代码
-      ctx.save();
-      ctx.fillStyle = "#7fdb7f";
-      ctx.font = "10px Arial, sans-serif";
-      ctx.textAlign = "right";
-      ctx.textBaseline = "top";
-      ctx.fillText("v4", width - 3, baseY + TAB_ROW_HEIGHT + 2);
-      ctx.restore();
-
-      // 画输出预览图（最后一张）：等比缩放，高度上限 220
-      const imgs = node.__lmImgs;
-      const img = imgs && imgs.length ? imgs[imgs.length - 1] : null;
-      if (img && img.naturalWidth && img.naturalHeight) {
-        const drawY = baseY + TAB_ROW_HEIGHT + 4;
-        const maxW = width - 12;
-        const maxH = 220;
-        const scale = Math.min(
-          maxW / img.naturalWidth,
-          maxH / img.naturalHeight
-        );
-        const dw = img.naturalWidth * scale;
-        const dh = img.naturalHeight * scale;
-        try {
-          ctx.drawImage(img, (width - dw) / 2, drawY, dw, dh);
-        } catch (e) {
-          /* 图片未就绪时忽略 */
-        }
-        const bottom = drawY + dh + 6;
-        if (node.size[1] < bottom) node.size[1] = bottom;
-      }
-
-      // 只保证下限：标签行（和预览图）可见。上限不逐帧干预，
-      // （逐帧钳制会阻止手动拉伸，且与前端 ResizeObserver 冲突导致越压越长）
-      const need = baseY + TAB_ROW_HEIGHT + 6;
-      if (node.size[1] < need) node.size[1] = need;
-    });
-
     // --- 标签点击：event, pos(节点局部坐标), canvas；返回 true 拦截拖拽 ---
+    // 命中区 __lmTabHit 由预览 widget 的 draw() 在绘制时记录
     chainCallback(nodeType.prototype, "onMouseDown", function (event, pos) {
       const node = this;
       const hit = node.__lmTabHit;
