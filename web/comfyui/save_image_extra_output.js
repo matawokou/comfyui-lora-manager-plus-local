@@ -298,6 +298,15 @@ app.registerExtension({
       }
       ctx.restore();
 
+      // 版本标记：用于确认浏览器加载的是最新前端代码
+      ctx.save();
+      ctx.fillStyle = "#7fdb7f";
+      ctx.font = "10px Arial, sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+      ctx.fillText("v4", width - 3, baseY + TAB_ROW_HEIGHT + 2);
+      ctx.restore();
+
       // 画输出预览图（最后一张）：等比缩放，高度上限 220
       const imgs = node.__lmImgs;
       const img = imgs && imgs.length ? imgs[imgs.length - 1] : null;
