@@ -282,6 +282,25 @@ app.registerExtension({
       const previewWidget = new LmSavePreviewWidget("lm_preview", node);
       node.addCustomWidget(previewWidget);
 
+      // xzg 同款防御：前端会把 widget.width 写成面板侧行宽，导致绘制区溢出/随面板抖动。
+      // 锁成只读访问器，始终跟随节点实际宽度。
+      Object.defineProperty(previewWidget, "width", {
+        configurable: true,
+        get() {
+          return node.size?.[0] || 340;
+        },
+        set(_) {},
+      });
+      // 确保预览 widget 排在 widgets 数组最后（其余参数在上）
+      if (node.widgets) {
+        node.widgets = [
+          ...node.widgets.filter((w) => w !== previewWidget),
+          previewWidget,
+        ];
+      }
+
+      node.__lmPreviewWidget = previewWidget;
+
       const onExecutedImgs = (event) => {
         const d = event.detail;
         if (d.node !== node.id || !d.output?.images?.length) return;
@@ -380,6 +399,35 @@ app.registerExtension({
           updateFormatConditional();
         };
       }
+    });
+
+    // 关键防御（照抄 xzg）：前端在节点有 ui.images 后会偷偷追加 $$canvas-image-preview
+    // 虚拟 widget 并回写 this.imgs，hideOutputImages 只在创建时设一次挡不住——
+    // 每帧清掉，才不会在自定义预览之上叠一个由 ResizeObserver 撑高的 DOM 图片。
+    chainCallback(nodeType.prototype, "onDrawBackground", function () {
+      const node = this;
+      if (node.imgs && node.imgs.length) node.imgs = [];
+      if (node.widgets) {
+        const vi = node.widgets.findIndex(
+          (w) => w && w.name === "$$canvas-image-preview"
+        );
+        if (vi >= 0) {
+          const w = node.widgets[vi];
+          if (w && typeof w.onRemove === "function") {
+            try {
+              w.onRemove();
+            } catch (e) {
+              /* ignore */
+            }
+          }
+          node.widgets.splice(vi, 1);
+        }
+      }
+    });
+
+    // configure（工作流加载）后前端可能重置 hideOutputImages，再关一次
+    chainCallback(nodeType.prototype, "onConfigure", function () {
+      this.hideOutputImages = true;
     });
 
     // --- 标签点击：event, pos(节点局部坐标), canvas；返回 true 拦截拖拽 ---
