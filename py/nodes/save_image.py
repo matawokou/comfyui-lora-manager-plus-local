@@ -273,14 +273,6 @@ class SaveImageLM:
                         "tooltip": "Also saves each generated image as a LoRA Manager recipe.",
                     },
                 ),
-                # 新增参数一律放在末尾：插在中间会让旧工作流的 widgets_values 按位错位
-                "output_dir": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "tooltip": "自定义保存文件夹。留空 = 默认 output 目录；填相对路径（如 我的图/角色）= output 下的子文件夹；填绝对路径（如 E:/图库）= 直接保存到该目录。",
-                    },
-                ),
             },
             "hidden": {
                 "id": "UNIQUE_ID",
@@ -820,7 +812,6 @@ class SaveImageLM:
         add_counter_to_filename=True,
         save_as_recipe=False,
         add_loras_to_prompt=False,
-        output_dir="",
     ):
         """Save images with metadata"""
         results = []
@@ -835,17 +826,7 @@ class SaveImageLM:
         filename_prefix = self.format_filename(filename_prefix, metadata_dict)
 
         # Get initial save path info once for the batch
-        # 自定义保存文件夹：空 = 默认 output；相对路径 = output 子目录；绝对路径 = 该目录
-        # 容错：旧工作流错位可能传来布尔值等非字符串，统一转成字符串，避免 .strip() 崩溃
         target_dir = self.output_dir
-        custom_dir = str(output_dir or "").strip()
-        if custom_dir:
-            custom_norm = custom_dir.replace("\\", "/")
-            drive, _ = os.path.splitdrive(custom_norm)
-            if drive:
-                target_dir = custom_norm
-            else:
-                target_dir = os.path.join(self.output_dir, custom_norm)
         full_output_folder, filename, counter, subfolder, processed_prefix = (
             folder_paths.get_save_image_path(
                 filename_prefix, target_dir, images[0].shape[1], images[0].shape[0]
@@ -983,7 +964,6 @@ class SaveImageLM:
         add_counter_to_filename=True,
         save_as_recipe=False,
         add_loras_to_prompt=False,
-        output_dir="",
     ):
         """Process and save image with metadata"""
         # Make sure the output directory exists
@@ -1016,7 +996,6 @@ class SaveImageLM:
             add_counter_to_filename,
             save_as_recipe,
             add_loras_to_prompt,
-            output_dir,
         )
 
         return {

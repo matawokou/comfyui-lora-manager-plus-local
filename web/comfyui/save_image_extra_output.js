@@ -131,7 +131,6 @@ app.registerExtension({
     const FORMAT_TABS = { png: "png", jpg: "jpeg", webp: "webp" };
     const SETTINGS_WIDGETS = [
       "filename_prefix",
-      "output_dir",
       "quality",
       "embed_workflow",
       "save_with_metadata",
@@ -246,8 +245,6 @@ app.registerExtension({
     chainCallback(nodeType.prototype, "onDrawBackground", function (ctx) {
       const node = this;
       const view = node.properties.lmView || "save";
-      const formatWidget = getWidgetByName(node, "file_format");
-      const fmt = String((formatWidget && formatWidget.value) || "png").toLowerCase();
       const visible = (node.widgets || []).filter((w) => !w.hidden);
       // 标签行画在最后一个可见参数之下，避免压住参数行
       let bottomY = LiteGraphFallbackTop;
@@ -266,10 +263,8 @@ app.registerExtension({
       for (let i = 0; i < TAB_DEFS.length; i++) {
         const tab = TAB_DEFS[i];
         const x0 = i * colW;
-        let selected = tab.id === view;
-        if (tab.id === "png" && fmt === "png") selected = true;
-        if (tab.id === "jpg" && (fmt === "jpeg" || fmt === "jpg")) selected = true;
-        if (tab.id === "webp" && fmt === "webp") selected = true;
+        // 一次只亮一个：当前点击过的标签；格式标签仅在作为"当前视图"时点亮
+        const selected = tab.id === view;
         ctx.fillStyle = selected ? "#e8a03c" : "#3a3a44";
         ctx.fillRect(x0 + 1, baseY, colW - 2, TAB_ROW_HEIGHT);
         ctx.fillStyle = selected ? "#26201a" : "#9a9aa2";
@@ -301,6 +296,7 @@ app.registerExtension({
         node.properties.lmView = tab.id;
         if (node.__lmApplyView) node.__lmApplyView();
       } else {
+        // 格式标签：改格式，同时把它作为当前视图（高亮跟着走，一次只亮一个）
         const formatWidget = getWidgetByName(node, "file_format");
         if (formatWidget) {
           formatWidget.value = FORMAT_TABS[tab.id] || "png";
@@ -308,6 +304,8 @@ app.registerExtension({
             formatWidget.callback.call(formatWidget, formatWidget.value);
           }
         }
+        node.properties.lmView = tab.id;
+        if (node.__lmApplyView) node.__lmApplyView();
       }
       if (node.graph) node.graph.setDirtyCanvas(true, true);
       return true;
