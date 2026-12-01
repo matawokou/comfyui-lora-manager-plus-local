@@ -1,6 +1,9 @@
 import { app } from "../../scripts/app.js";
 import { chainCallback, getAllGraphNodes, getWidgetByName } from "./utils.js";
 
+// 无可见参数（预览模式）时标签行的默认起始高度（标题栏 + 输入槽的估算值）
+const LiteGraphFallbackTop = 64;
+
 /**
  * Format a date string using the given pattern (e.g. "yyyy-MM-dd").
  * Supports: yyyy, yy, MM, M, dd, d, hh, h, mm, m, ss, s
@@ -116,21 +119,71 @@ app.registerExtension({
       return;
     }
 
-    // 执行后前端会把节点撑大来显示输出预览；延迟压回紧凑高度，
-    // 预览图会按节点宽度缩放显示（小图），不再占满半屏。
+    // --- 顶部标签页：保存 | 预览 | PNG | JPG | WEBP | 设置 ---
+    const TAB_DEFS = [
+      { id: "save", label: "保存" },
+      { id: "preview", label: "预览" },
+      { id: "png", label: "PNG" },
+      { id: "jpg", label: "JPG" },
+      { id: "webp", label: "WEBP" },
+      { id: "settings", label: "设置" }
+    ];
+    const FORMAT_TABS = { png: "png", jpg: "jpeg", webp: "webp" };
+    const SETTINGS_WIDGETS = [
+      "filename_prefix",
+      "output_dir",
+      "quality",
+      "embed_workflow",
+      "save_with_metadata",
+      "add_loras_to_prompt",
+      "add_counter_to_filename",
+      "save_as_recipe",
+      "lossless_webp"
+    ];
+    const ALWAYS_HIDDEN = ["webp_method", "jpeg_subsampling"];
+
+    // 执行后不额外撑大节点（预览按节点宽缩放显示）
     chainCallback(nodeType.prototype, "onExecuted", function () {
       const node = this;
       setTimeout(() => {
-        const target =
-          node.computeSize && node.computeSize()[1] ? node.computeSize()[1] : null;
-        if (target && node.size[1] > target + 8) {
-          node.size[1] = target;
+        if (node.__lmTabTop == null) return;
+        const minHeight = node.__lmTabTop + 34;
+        if (node.size[1] < minHeight) {
+          node.size[1] = minHeight;
           if (node.graph) node.graph.setDirtyCanvas(true, true);
         }
       }, 60);
     });
 
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
+      const node = this;
+
+      // 永久隐藏：格式由标签页控制，细分参数暂不开放
+      for (const name of ALWAYS_HIDDEN.concat(["file_format"])) {
+        const w = getWidgetByName(node, name);
+        if (w) w.hidden = true;
+      }
+
+      // 视图状态：save（保存参数）/ preview（纯预览）/ settings（设置面板）
+      if (!node.properties.lmView) node.properties.lmView = "save";
+      const applyView = () => {
+        const view = node.properties.lmView || "save";
+        const setVis = (name, vis) => {
+          const w = getWidgetByName(node, name);
+          if (w) w.hidden = !vis;
+        };
+        // 文件名、文件夹与全部开关参数统一在「设置」面板显示
+        for (const name of SETTINGS_WIDGETS) setVis(name, view === "settings");
+        if (node.graph) node.graph.setDirtyCanvas(true, true);
+      };
+      node.__lmApplyView = applyView;
+      applyView();
+
+      if (node.size && node.size[0] > 340) {
+        node.size[0] = 340;
+      }
+
+
       // Find the filename_prefix widget
       const widget = getWidgetByName(this, "filename_prefix");
       if (!widget) {
@@ -151,31 +204,15 @@ app.registerExtension({
       const jpegSubWidget = getWidgetByName(this, "jpeg_subsampling");
 
       function updateFormatConditional() {
-        const fmt = formatWidget?.value;
+        // 格式细分参数已收纳进设置面板之外，保持永久隐藏
         if (webpMethodWidget) {
-          webpMethodWidget.disabled = fmt !== "webp";
-          webpMethodWidget.hidden = fmt !== "webp";
+          webpMethodWidget.disabled = true;
+          webpMethodWidget.hidden = true;
         }
         if (jpegSubWidget) {
-          jpegSubWidget.disabled = fmt !== "jpeg";
-          jpegSubWidget.hidden = fmt !== "jpeg";
+          jpegSubWidget.disabled = true;
+          jpegSubWidget.hidden = true;
         }
-      }
-
-      // --- 紧凑布局：隐藏低频参数，收窄节点宽度 ---
-      // 这些参数保持默认行为（hidden 不影响取值与序列化），需要时可在节点上右键恢复
-      const compactHiddenWidgets = [
-        "save_with_metadata",
-        "add_loras_to_prompt",
-        "add_counter_to_filename",
-        "save_as_recipe"
-      ];
-      for (const name of compactHiddenWidgets) {
-        const widget = getWidgetByName(this, name);
-        if (widget) widget.hidden = true;
-      }
-      if (this.size && this.size[0] > 340) {
-        this.size[0] = 340;
       }
 
       // Set initial state
@@ -189,6 +226,75 @@ app.registerExtension({
           updateFormatConditional();
         };
       }
+    });
+
+    // --- 标签行绘制：画在参数行下方，当前项琥珀高亮 ---
+    const TAB_ROW_HEIGHT = 26;
+    chainCallback(nodeType.prototype, "onDrawBackground", function (ctx) {
+      const node = this;
+      const view = node.properties.lmView || "save";
+      const formatWidget = getWidgetByName(node, "file_format");
+      const fmt = String((formatWidget && formatWidget.value) || "png").toLowerCase();
+      const visible = (node.widgets || []).filter((w) => !w.hidden);
+      const firstY =
+        visible.length && visible[0].last_y != null
+          ? visible[0].last_y
+          : LiteGraphFallbackTop;
+      const baseY = firstY + 24 + 6;
+      const width = node.size[0];
+      const colW = width / TAB_DEFS.length;
+      node.__lmTabTop = baseY;
+      node.__lmTabHit = { y0: baseY, y1: baseY + TAB_ROW_HEIGHT };
+
+      ctx.save();
+      for (let i = 0; i < TAB_DEFS.length; i++) {
+        const tab = TAB_DEFS[i];
+        const x0 = i * colW;
+        let selected = tab.id === view;
+        if (tab.id === "png" && fmt === "png") selected = true;
+        if (tab.id === "jpg" && (fmt === "jpeg" || fmt === "jpg")) selected = true;
+        if (tab.id === "webp" && fmt === "webp") selected = true;
+        ctx.fillStyle = selected ? "#e8a03c" : "#3a3a44";
+        ctx.fillRect(x0 + 1, baseY, colW - 2, TAB_ROW_HEIGHT);
+        ctx.fillStyle = selected ? "#26201a" : "#9a9aa2";
+        ctx.font = "12px Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tab.label, x0 + colW / 2, baseY + TAB_ROW_HEIGHT / 2);
+      }
+      ctx.restore();
+
+      // 保证节点高度容纳标签行
+      const need = baseY + TAB_ROW_HEIGHT + 6;
+      if (node.size[1] < need) node.size[1] = need;
+    });
+
+    // --- 标签点击：event, pos(节点局部坐标), canvas；返回 true 拦截拖拽 ---
+    chainCallback(nodeType.prototype, "onMouseDown", function (event, pos) {
+      const node = this;
+      const hit = node.__lmTabHit;
+      if (!hit) return false;
+      const localY = pos[1];
+      if (localY < hit.y0 || localY > hit.y1) return false;
+      const width = node.size[0];
+      const localX = Math.max(0, Math.min(pos[0], width - 0.01));
+      const index = Math.floor(localX / (width / TAB_DEFS.length));
+      const tab = TAB_DEFS[Math.min(TAB_DEFS.length - 1, Math.max(0, index))];
+
+      if (tab.id === "save" || tab.id === "preview" || tab.id === "settings") {
+        node.properties.lmView = tab.id;
+        if (node.__lmApplyView) node.__lmApplyView();
+      } else {
+        const formatWidget = getWidgetByName(node, "file_format");
+        if (formatWidget) {
+          formatWidget.value = FORMAT_TABS[tab.id] || "png";
+          if (typeof formatWidget.callback === "function") {
+            formatWidget.callback.call(formatWidget, formatWidget.value);
+          }
+        }
+      }
+      if (node.graph) node.graph.setDirtyCanvas(true, true);
+      return true;
     });
   },
 });
