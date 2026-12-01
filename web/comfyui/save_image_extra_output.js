@@ -141,14 +141,17 @@ app.registerExtension({
     ];
     const ALWAYS_HIDDEN = ["webp_method", "jpeg_subsampling"];
 
-    // 执行后不额外撑大节点（预览按节点宽缩放显示）
+    // 执行后前端会把节点撑大来显示输出预览；延迟压回紧凑高度（含标签行），
+    // 预览图按节点宽缩放显示，不再无限撑高
     chainCallback(nodeType.prototype, "onExecuted", function () {
       const node = this;
       setTimeout(() => {
-        if (node.__lmTabTop == null) return;
-        const minHeight = node.__lmTabTop + 34;
-        if (node.size[1] < minHeight) {
-          node.size[1] = minHeight;
+        const base =
+          node.computeSize && node.computeSize()[1] ? node.computeSize()[1] : null;
+        if (!base) return;
+        const target = base + TAB_ROW_HEIGHT + 8;
+        if (node.size[1] > target + 8) {
+          node.size[1] = target;
           if (node.graph) node.graph.setDirtyCanvas(true, true);
         }
       }, 60);
@@ -288,9 +291,11 @@ app.registerExtension({
       }
       ctx.restore();
 
-      // 保证节点高度容纳标签行
+      // 高度钳制：下限保证标签行可见，上限防止图片预览把节点无限撑高
       const need = baseY + TAB_ROW_HEIGHT + 6;
+      const cap = need + 320;
       if (node.size[1] < need) node.size[1] = need;
+      else if (node.size[1] > cap) node.size[1] = cap;
     });
 
     // --- 标签点击：event, pos(节点局部坐标), canvas；返回 true 拦截拖拽 ---
