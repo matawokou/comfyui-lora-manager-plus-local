@@ -534,9 +534,12 @@ export class DownloadManager {
 
         // Hugging Face repo URL (huggingface.co/user/repo or bare user/repo path)
         // Require huggingface.co prefix for full URLs; bare user/repo only without ://
+        // Also accept the URL copied from a repo's browser address bar, which
+        // includes a trailing /tree/<revision> (e.g. .../tree/main).  The repo
+        // id is still just the first two path segments.
         const hfRepoMatch = trimmed.match(
             trimmed.includes('://')
-                ? /^https?:\/\/huggingface\.co\/([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+)(?:\/?$|$)/
+                ? /^https?:\/\/huggingface\.co\/([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+)(?:\/(?:tree\/[^/\s]+)?)?\/?$/
                 : /^([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+)$/
         );
         if (hfRepoMatch) {

@@ -49,8 +49,51 @@ _DEFAULT_SCANNER_GETTER = "get_lora_scanner"
 _hf_api_session: aiohttp.ClientSession | None = None
 
 
+def _hf_api_proxy() -> str | None:
+    """Return the proxy URL configured in the plugin's Settings panel.
+
+    The downloader already honours ``proxy_enabled``/``proxy_host``/etc., but
+    the HF *listing* API used a separate aiohttp session that ignored them —
+    which made "Download from URL" fail with "Failed to fetch repository
+    files" on machines that require a proxy to reach huggingface.co.  Reusing
+    the same settings here keeps listing and downloading consistent.
+    """
+    try:
+        sm = get_settings_manager()
+        if not sm.get("proxy_enabled", False):
+            return None
+        host = (sm.get("proxy_host", "") or "").strip()
+        port = (sm.get("proxy_port", "") or "").strip()
+        ptype = (sm.get("proxy_type", "http") or "http").lower().strip()
+        user = (sm.get("proxy_username", "") or "").strip()
+        password = (sm.get("proxy_password", "") or "").strip()
+        if not host or not port:
+            return None
+        if user and password:
+            auth = f"{user}:{password}@"
+        else:
+            auth = ""
+        # aiohttp's per-request ``proxy=`` only tunnels HTTP proxies; SOCKS
+        # needs aiohttp-socks.  Only return HTTP(S) proxies here.
+        if ptype.startswith("socks"):
+            logger.warning(
+                "HF API session: SOCKS proxy is configured but not supported "
+                "for listing requests; falling back to direct connection."
+            )
+            return None
+        return f"{ptype}://{auth}{host}:{port}"
+    except Exception as exc:
+        logger.debug("Could not read HF API proxy setting: %s", exc)
+        return None
+
+
 async def _get_hf_api_session() -> aiohttp.ClientSession:
-    """Get or create the shared aiohttp session for HF API calls."""
+    """Get or create the shared aiohttp session for HF API calls.
+
+    Uses the plugin-configured proxy (if any) so repository listing works on
+    proxied networks.  The proxy is applied per-request via ``proxy=`` in the
+    callers (aiohttp does not support a session-wide proxy kwarg).
+    """
     global _hf_api_session  # needed because we reassign the module-level name
     if _hf_api_session is None or _hf_api_session.closed:
         _hf_api_session = aiohttp.ClientSession(
@@ -823,7 +866,9 @@ class HfHandler:
 
         try:
             session = await _get_hf_api_session()
-            async with session.get(url) as resp:
+            proxy = _hf_api_proxy()
+            request_kwargs: dict[str, Any] = {"proxy": proxy} if proxy else {}
+            async with session.get(url, **request_kwargs) as resp:
                 if resp.status == 404:
                     return web.json_response(
                         {"error": f"Repo '{repo}' not found"}, status=404

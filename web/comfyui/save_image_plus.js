@@ -11,7 +11,8 @@ const EXT_NAME = "LoraManager.SaveImagePlus";
 const WIDGET_NAME = "lm_save_image_plus_card";
 const CSS_ID = "lm-save-image-plus-css";
 const NODE_MIN_WIDTH = 340;
-const CARD_HEIGHT = 288;
+// Collapsed card content: format row (28) + toggle row (26) + gap (5) + padding (14).
+const CARD_COLLAPSED_HEIGHT = 73;
 const WRAPPER_INSET = 16;
 const BRAND = "#00b4aa";
 const FONT = `-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif`;
@@ -83,6 +84,10 @@ function ensureCss() {
 .lm-save-mini-toggle.on::after{left:15px;background:${BRAND}}
 .lm-card-text{flex:1 1 auto;min-width:0;height:24px;padding:0 8px;border:1px solid #3a4047;border-radius:5px;background:#171b1e;color:#d8ecea;font:12px/1 ${MONO};pointer-events:auto}
 .lm-card-text:focus{outline:none;border-color:${BRAND}}
+.lm-native-widget{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;height:34px;padding:0 12px;border:1px solid #3a4047;border-radius:9px;background:#171b1e;pointer-events:auto}
+.lm-native-label{flex:none;color:#8ba3a1;font:12px/1 ${FONT};user-select:none}
+.lm-native-input{flex:1 1 auto;min-width:0;border:none;padding:0;background:transparent;color:#d8ecea;font:12px/1 ${MONO};text-align:right;outline:none;pointer-events:auto}
+.lm-native-input:focus{outline:none}
 .lm-card-btn{height:24px;flex:none;padding:0 8px;border:1px solid #3a4047;border-radius:5px;background:transparent;color:#8ba3a1;font:600 10.5px/1 ${FONT};cursor:pointer;pointer-events:auto}
 .lm-card-btn:hover{color:#fff;border-color:${BRAND}}
 `;
@@ -206,53 +211,33 @@ function buildCard(node) {
     if (target.element) target.element.style.display = "none";
   }
 
-  // Settings toggle and its folded panel (folder / filename / path / tags).
+  // Traditional settings panel: a single "filename prefix" field, like the
+  // stock ComfyUI Save Image node. Folder / path preview / name tag chips were
+  // removed on user request; the underlying widgets stay intact.
   const settingsToggle = el("button", "lm-save-toggle", "设置");
   settingsToggle.type = "button";
-  settingsToggle.title = "Show or hide the folder, filename, path preview and name tags";
+  settingsToggle.title = "Show or hide the filename prefix";
   const settings = el("div", "lm-save-settings");
-  settings.hidden = true;
+  settings.style.display = "none";
+  // Card height follows content: collapsed = two rows, expanded = + filename row.
+  const cardHeight = () => CARD_COLLAPSED_HEIGHT + (settings.style.display === "none" ? 0 : 45);
   settingsToggle.addEventListener("click", () => {
-    settings.hidden = !settings.hidden;
-    settingsToggle.classList.toggle("on", !settings.hidden);
+    const open = settings.style.display === "none";
+    settings.style.display = open ? "flex" : "none";
+    settingsToggle.classList.toggle("on", open);
     state.refresh();
+    node.setSize?.([node.size?.[0] || NODE_MIN_WIDTH, cardHeight() + WRAPPER_INSET]);
     node.setDirtyCanvas?.(true, true);
   });
   root.append(settings);
 
-  settings.append(el("div", "lm-save-cap", "Folder"));
-  const folderRow = el("div", "lm-save-row");
-  const folder = textField(state, "output_dir", "ComfyUI/output", "Subfolder of ComfyUI/output, e.g. sets/portraits. Empty saves to the output folder itself.");
-  folderRow.append(folder);
-  settings.append(folderRow);
-
-  settings.append(el("div", "lm-save-cap", "Filename"));
-  const nameRow = el("div", "lm-save-row");
-  const nameField = textField(state, "filename_prefix", "image", NAME_TITLE);
-  const nameTag = el("span", "lm-save-tag", "");
-  nameRow.append(nameField, nameTag);
+  const nameRow = el("div", "lm-native-widget");
+  const nameLabel = el("span", "lm-native-label", "filename_prefix");
+  const nameField = textField(state, "filename_prefix", "image", "ComfyUI-style filename prefix");
+  nameField.classList.remove("lm-card-text");
+  nameField.classList.add("lm-native-input");
+  nameRow.append(nameLabel, nameField);
   settings.append(nameRow);
-
-  settings.append(el("div", "lm-save-cap", "Path preview"));
-  const preview = el("div", "lm-save-preview");
-  const previewFolderLine = el("div", "folder");
-  const previewNameLine = el("div", "name");
-  preview.append(previewFolderLine, previewNameLine);
-  preview.title = "The name this save will produce; after a run, the first file it actually wrote.";
-  settings.append(preview);
-
-  const chips = el("div", "lm-save-chips");
-  const chipButtons = new Map();
-  for (const tag of TAGS) {
-    const chip = el("button", "lm-save-chip", tag.label);
-    chip.type = "button"; chip.title = tag.title;
-    chip.addEventListener("click", () => {
-      setValue(node, tag.key, !Boolean(value(node, tag.key, false)));
-      state.refresh();
-    });
-    chips.append(chip); chipButtons.set(tag.key, chip);
-  }
-  settings.append(chips);
 
   // Format row.
   const seg = el("div", "lm-card-seg lm-save-format");
@@ -330,33 +315,8 @@ function buildCard(node) {
     for (const name of HIDDEN) values[name] = value(node, name, undefined);
     values.filenameLinked = Boolean(node.inputs?.some((i) => i?.name === "filename" && i.link != null));
     for (const [name, toggle] of miniToggles) toggle.classList.toggle("on", Boolean(values[name]));
-    const mode = namingMode(values);
-    if (document.activeElement !== folder) folder.value = String(values.output_dir ?? "");
-    nameRow.classList.toggle("linked", mode === "linked");
-    nameField.disabled = mode === "linked";
-    if (mode === "linked") {
-      nameField.value = "{{filename}}"; nameTag.textContent = "linked";
-    } else if (mode === "exact") {
-      if (document.activeElement !== nameField) nameField.value = String(values.exact_name ?? "");
-      nameTag.textContent = "exact";
-    } else {
-      if (document.activeElement !== nameField) nameField.value = String(values.filename_prefix ?? "");
-      nameTag.textContent = "";
-    }
-    nameField.dataset.target = mode === "exact" ? "exact_name" : "filename_prefix";
-    if (state.savedPath) {
-      const slash = state.savedPath.lastIndexOf("/");
-      previewFolderLine.textContent = slash >= 0 ? `ComfyUI/output/${state.savedPath.slice(0, slash + 1)}` : "ComfyUI/output/";
-      previewNameLine.textContent = state.savedPath.slice(slash + 1);
-      preview.classList.add("saved");
-    } else {
-      previewFolderLine.textContent = previewFolder(values);
-      previewNameLine.textContent = previewName(values);
-      preview.classList.remove("saved");
-    }
-    const chipsEnabled = mode === "local";
-    chips.classList.toggle("off", !chipsEnabled);
-    for (const [key, chip] of chipButtons) chip.classList.toggle("on", Boolean(values[key]));
+    if (document.activeElement !== nameField) nameField.value = String(values.filename_prefix ?? "");
+    nameField.dataset.target = "filename_prefix";
     for (const [key, button] of formatButtons) button.classList.toggle("on", values.format === key);
     const embed = !values.save_metadata ? "off" : values.civitai_info ? "civitai" : "on";
     for (const [key, button] of embedButtons) button.classList.toggle("on", key === embed);
@@ -367,16 +327,22 @@ function buildCard(node) {
   const domWidget = node.addDOMWidget(WIDGET_NAME, WIDGET_NAME, root, {
     serialize: false,
     hideOnZoom: false,
-    getMinHeight: () => CARD_HEIGHT + WRAPPER_INSET,
+    getMinHeight: () => cardHeight() + WRAPPER_INSET,
   });
   domWidget.serialize = false;
-  // Fixed contract: the output preview panel uses node.computeSize() as its
-  // floor. A dynamic height here makes the node balloon after a run.
+  // Card spans the full node width so controls lay out in one horizontal row.
   domWidget.computeSize = (width) => [
     Math.max(NODE_MIN_WIDTH, Number(width || node.size?.[0] || NODE_MIN_WIDTH)),
-    CARD_HEIGHT + WRAPPER_INSET,
+    cardHeight() + WRAPPER_INSET,
   ];
-  domWidget.options.minNodeSize = [NODE_MIN_WIDTH, 120];
+  domWidget.options.minNodeSize = [NODE_MIN_WIDTH, 80];
+  const syncCardWidth = () => {
+    const nodeWidth = Math.max(NODE_MIN_WIDTH, Number(node.size?.[0] || NODE_MIN_WIDTH));
+    root.style.width = `${nodeWidth}px`;
+    if (domWidget.element) domWidget.element.style.width = `${nodeWidth}px`;
+  };
+  chainCallback(node, "onResize", syncCardWidth);
+  syncCardWidth();
 
   for (const name of HIDDEN) {
     const target = widget(node, name);
@@ -412,7 +378,7 @@ function buildCard(node) {
   });
   chainCallback(node, "onRemoved", () => { state.alive = false; });
   state.refresh();
-  node.setSize?.([Math.max(node.size?.[0] || 0, NODE_MIN_WIDTH), node.computeSize?.()[1] || CARD_HEIGHT]);
+  node.setSize?.([Math.max(node.size?.[0] || 0, NODE_MIN_WIDTH), cardHeight() + WRAPPER_INSET]);
   return state;
 }
 

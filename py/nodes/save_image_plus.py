@@ -101,6 +101,16 @@ def fill_name_tokens(text: str, now: datetime, width: int, height: int) -> str:
     text = str(text or "")
     if "%" not in text:
         return text
+    # ComfyUI-style date token: %date:hhmmss%, %date:yyyyMMdd%, etc.
+    # ComfyUI uses yyyy/MM/dd/hh/mm/ss, which are not Python strftime codes.
+    def _expand_date(match: re.Match) -> str:
+        pattern = match.group(1)
+        pattern = (pattern.replace("yyyy", "%Y").replace("MM", "%m")
+                          .replace("dd", "%d").replace("hh", "%H")
+                          .replace("mm", "%M").replace("ss", "%S"))
+        return now.strftime(pattern)
+
+    text = re.sub(r"%date:([^%]+)%", _expand_date, text)
     values = {
         "width": str(int(width)), "height": str(int(height)),
         "year": f"{now.year:04d}", "month": f"{now.month:02d}", "day": f"{now.day:02d}",
@@ -346,7 +356,11 @@ class SaveImagePlusLM(SaveImageLM):
             names = plan_exact_names(base, extension, count)
             stem = base
         else:
-            prefix = sanitize_relative(filename_prefix, "Save Image Plus: filename_prefix") or "image"
+            # Expand ComfyUI-style tokens (e.g. %date:hhmmss%) before path
+            # validation so the colon inside the token is not mistaken for a
+            # Windows drive letter by sanitize_relative().
+            expanded_prefix = fill_name_tokens(filename_prefix, now, width, height)
+            prefix = sanitize_relative(expanded_prefix, "Save Image Plus: filename_prefix") or "image"
             folder_part, leaf = prefix.rsplit("/", 1) if "/" in prefix else ("", prefix)
             stem = fill_name_tokens(name_stem(
                 leaf,
